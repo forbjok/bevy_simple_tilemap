@@ -14,7 +14,8 @@ bitflags = "2.13.2"
 bytemuck = "1.25.2"
 
 [dependencies.bevy]
-version = "0.20.0"
+git = "https://github.com/bevyengine/bevy.git"
+branch = "main"
 default-features = false
 features = [
   "bevy_asset",
@@ -25,7 +26,8 @@ features = [
 ]
 
 [dev-dependencies.bevy]
-version = "0.20.0"
+git = "https://github.com/bevyengine/bevy.git"
+branch = "main"
 default-features = false
 features = ["bevy_text", "png", "wayland", "webgl2", "x11"]
 

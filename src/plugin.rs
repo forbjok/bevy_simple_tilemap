@@ -8,8 +8,8 @@ use bevy::{
 };
 
 use crate::render::{
-    self, ExtractedTilemaps, ImageBindGroups, TILEMAP_SHADER_HANDLE, TilemapAssetEvents, TilemapMeta,
-    draw::DrawTilemap, pipeline::TilemapPipeline,
+    self, ImageBindGroups, TILEMAP_SHADER_HANDLE, TilemapAssetEvents, TilemapMeta, draw::DrawTilemap,
+    pipeline::TilemapPipeline,
 };
 
 #[derive(Default)]
@@ -31,7 +31,6 @@ impl Plugin for SimpleTileMapPlugin {
                 .init_resource::<ImageBindGroups>()
                 .init_resource::<SpecializedRenderPipelines<TilemapPipeline>>()
                 .init_resource::<TilemapMeta>()
-                .init_resource::<ExtractedTilemaps>()
                 .init_resource::<TilemapAssetEvents>()
                 .add_render_command::<Transparent2d, DrawTilemap>()
                 .add_systems(

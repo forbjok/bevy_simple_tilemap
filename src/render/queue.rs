@@ -3,9 +3,9 @@ use std::cmp::Ordering;
 use bevy::asset::AssetEvent;
 use bevy::core_pipeline::core_2d::Transparent2d;
 use bevy::ecs::prelude::*;
-use bevy::image::Image;
+use bevy::extract::MainEntity;
 use bevy::math::{FloatOrd, Vec2};
-use bevy::platform::collections::HashMap;
+use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 use bevy::render::render_phase::{PhaseItemExtraIndex, ViewSortedRenderPhases};
 use bevy::render::texture::GpuImage;
@@ -56,7 +56,7 @@ pub fn queue_tilemaps(
     pipeline_cache: Res<PipelineCache>,
     mut image_bind_groups: ResMut<ImageBindGroups>,
     gpu_images: Res<RenderAssets<GpuImage>>,
-    mut extracted_tilemaps: ResMut<ExtractedTilemaps>,
+    mut tilemap_query: Query<(Entity, &MainEntity, &mut ExtractedTilemap)>,
     mut transparent_render_phases: ResMut<ViewSortedRenderPhases<Transparent2d>>,
     views: Query<(&ExtractedView, &Msaa), With<ExtractedView>>,
     events: Res<TilemapAssetEvents>,
@@ -64,42 +64,37 @@ pub fn queue_tilemaps(
     // If an image has changed, the GpuImage has (probably) changed
     for event in &events.images {
         match event {
-            AssetEvent::Added { .. } | AssetEvent::Unused { .. } | AssetEvent::LoadedWithDependencies { .. } => {}
             AssetEvent::Modified { id } | AssetEvent::Removed { id } => {
                 image_bind_groups.values.remove(id);
             }
+            _ => {}
         };
     }
 
     let tilemap_meta = &mut tilemap_meta;
-    let tilemaps = &mut extracted_tilemaps.tilemaps;
     let image_bind_groups = &mut *image_bind_groups;
 
-    let mut visible_chunks: Vec<(Entity, IVec3)> = Vec::new();
-    let mut tilemap_transforms: HashMap<Entity, GlobalTransform> = HashMap::default();
-    let mut tilemap_image_handle_ids: HashMap<Entity, AssetId<Image>> = HashMap::default();
-    let mut tilemap_main_entities: HashMap<Entity, MainEntity> = HashMap::default();
+    let mut visible_chunks: HashSet<ChunkKey> = default();
 
-    for ((entity, main_entity), tilemap) in tilemaps.iter_mut() {
-        let image_size;
-        // Set-up a new possible batch
-        if let Some(gpu_image) = gpu_images.get(tilemap.image_handle_id) {
-            image_size = gpu_image.texture_descriptor.size;
-
-            image_bind_groups
-                .values
-                .entry(tilemap.image_handle_id)
-                .or_insert_with(|| {
-                    render_device.create_bind_group(
-                        Some("tilemap_material_bind_group"),
-                        &pipeline_cache.get_bind_group_layout(&tilemap_pipeline.material_layout),
-                        &BindGroupEntries::sequential((&gpu_image.texture_view, &gpu_image.sampler)),
-                    )
-                });
-        } else {
-            // Skip this item if the texture is not ready
+    for (entity, _main_entity, mut tilemap) in tilemap_query.iter_mut() {
+        let Some(gpu_image) = gpu_images.get(tilemap.image_handle_id) else {
             continue;
-        }
+        };
+
+        let image_size = gpu_image.texture_descriptor.size;
+        let texture_size = uvec2(image_size.width, image_size.height);
+        let tile_size = tilemap.tile_size;
+
+        image_bind_groups
+            .values
+            .entry(tilemap.image_handle_id)
+            .or_insert_with(|| {
+                render_device.create_bind_group(
+                    Some("tilemap_material_bind_group"),
+                    &pipeline_cache.get_bind_group_layout(&tilemap_pipeline.material_layout),
+                    &BindGroupEntries::sequential((&gpu_image.texture_view, &gpu_image.sampler)),
+                )
+            });
 
         // Yank each chunk's GPU metadata (if one exists) out of the HashMap
         // so that we can pass it into the parallel iterator later.
@@ -109,8 +104,7 @@ pub fn queue_tilemaps(
             .chunks
             .drain(..)
             .map(|c| {
-                let entry = tilemap_meta.chunks.remove_entry(&(*entity, c.origin));
-
+                let entry = tilemap_meta.chunks.remove_entry(&(entity, c.origin));
                 (c, entry)
             })
             .collect();
@@ -120,22 +114,17 @@ pub fn queue_tilemaps(
         #[cfg(not(target_arch = "wasm32"))]
         let chonk_iter = chonks.into_par_iter();
 
-        // Process extracted chunks in parallel, updating their metadata.
+        // Process extracted chunks in parallel, updating their metadata
         let results: Vec<(ChunkKey, ChunkMeta)> = chonk_iter
             .map(|(chunk, chunk_meta)| {
-                let (key, mut chunk_meta) = match chunk_meta {
-                    Some((key, chunk_meta)) => (key, chunk_meta),
-                    _ => ((*entity, chunk.origin), ChunkMeta::default()),
-                };
+                let (key, mut chunk_meta) =
+                    chunk_meta.unwrap_or_else(|| ((entity, chunk.origin), ChunkMeta::default()));
 
-                let texture_size = uvec2(image_size.width, image_size.height);
-
-                chunk_meta.tile_size = tilemap.tile_size;
+                chunk_meta.tile_size = tile_size;
                 chunk_meta.texture_size = texture_size;
                 chunk_meta.vertices.clear();
 
                 let image_size = texture_size.as_vec2();
-
                 let z = chunk.origin.z as f32;
 
                 for tile in chunk.tiles.iter() {
@@ -156,6 +145,7 @@ pub fn queue_tilemaps(
                     // If a rect is specified, adjust UVs and the size of the quad
                     let rect = tile.rect.as_rect();
                     let quad_size = rect.size();
+
                     for uv in &mut uvs {
                         *uv = (rect.min + *uv * quad_size) / image_size;
                     }
@@ -169,11 +159,11 @@ pub fn queue_tilemaps(
                     // Store the vertex data and add the item to the render phase
                     let color = tile.color.to_f32_array();
 
-                    for i in QUAD_INDICES.iter() {
+                    for &i in QUAD_INDICES.iter() {
                         chunk_meta.vertices.push(TilemapVertex {
-                            position: positions[*i],
-                            uv: uvs[*i].into(),
-                            tile_uv: tile_uvs[*i].into(),
+                            position: positions[i],
+                            uv: uvs[i].into(),
+                            tile_uv: tile_uvs[i].into(),
                             color,
                         });
                     }
@@ -188,10 +178,7 @@ pub fn queue_tilemaps(
             tilemap_meta.chunks.insert(key, chunk_meta);
         }
 
-        visible_chunks.extend(tilemap.visible_chunks.drain(..).map(|pos| (*entity, pos)));
-        tilemap_transforms.insert(*entity, tilemap.transform);
-        tilemap_image_handle_ids.insert(*entity, tilemap.image_handle_id);
-        tilemap_main_entities.insert(*entity, *main_entity);
+        visible_chunks.extend(tilemap.visible_chunks.drain(..).map(|pos| (entity, pos)));
     }
 
     // Clean out cached data for chunks that are not visible anymore
@@ -202,104 +189,98 @@ pub fn queue_tilemaps(
         return;
     }
 
-    if let Some(view_binding) = view_uniforms.uniforms.binding() {
-        tilemap_meta.view_bind_group = Some(render_device.create_bind_group(
-            Some("tilemap_view_bind_group"),
-            &pipeline_cache.get_bind_group_layout(&tilemap_pipeline.view_layout),
-            &[BindGroupEntry {
-                binding: 0,
-                resource: view_binding,
-            }],
-        ));
+    let Some(view_binding) = view_uniforms.uniforms.binding() else {
+        return;
+    };
 
-        let draw_tilemap_function = draw_functions.read().get_id::<DrawTilemap>().unwrap();
+    tilemap_meta.view_bind_group = Some(render_device.create_bind_group(
+        Some("tilemap_view_bind_group"),
+        &pipeline_cache.get_bind_group_layout(&tilemap_pipeline.view_layout),
+        &[BindGroupEntry {
+            binding: 0,
+            resource: view_binding,
+        }],
+    ));
 
-        for (view, msaa) in views.iter() {
-            let Some(transparent_phase) = transparent_render_phases.get_mut(&view.retained_view_entity) else {
-                continue;
-            };
+    let draw_tilemap_function = draw_functions.read().get_id::<DrawTilemap>().unwrap();
 
-            let key = TilemapPipelineKey::from_msaa_samples(msaa.samples());
-            let pipeline = pipelines.specialize(&pipeline_cache, &tilemap_pipeline, key);
+    // Sort and queue visible chunks per view
+    for (view, msaa) in views.iter() {
+        let Some(transparent_phase) = transparent_render_phases.get_mut(&view.retained_view_entity) else {
+            continue;
+        };
 
-            let mut sorted_chunks: Vec<_> = tilemap_meta
-                .chunks
-                .iter_mut()
-                .filter(|(key, _)| {
-                    // If chunk is not visible, there is no need to draw it.
-                    visible_chunks.contains(key)
-                })
-                .map(|(key, chunk_meta)| {
-                    let (entity, _) = key;
-                    let tilemap_transform = tilemap_transforms.get(entity).unwrap();
+        let key = TilemapPipelineKey::from_msaa_samples(msaa.samples());
+        let pipeline = pipelines.specialize(&pipeline_cache, &tilemap_pipeline, key);
 
-                    (key, tilemap_transform, chunk_meta)
-                })
-                .collect();
+        // Look up transform, image_handle_id, and MainEntity directly from the query
+        let mut sorted_chunks: Vec<_> = tilemap_meta
+            .chunks
+            .iter_mut()
+            .filter_map(|(key, chunk_meta)| {
+                let (_, main_entity, tilemap) = tilemap_query.get(key.0).ok()?;
 
-            sorted_chunks.sort_unstable_by(|((_, a), att, _), ((_, b), btt, _)| {
-                let att_translation = att.translation();
-                let btt_translation = btt.translation();
+                Some((
+                    key,
+                    *main_entity,
+                    tilemap.transform,
+                    tilemap.image_handle_id,
+                    chunk_meta,
+                ))
+            })
+            .collect();
 
-                match att_translation.z.partial_cmp(&btt_translation.z) {
-                    Some(Ordering::Equal) | None => a.z.cmp(&b.z),
-                    Some(other) => other,
-                }
+        sorted_chunks.sort_unstable_by(|((_, a), _, att, _, _), ((_, b), _, btt, _, _)| {
+            match att.translation().z.partial_cmp(&btt.translation().z) {
+                Some(Ordering::Equal) | None => a.z.cmp(&b.z),
+                Some(other) => other,
+            }
+        });
+
+        transparent_phase.items.reserve(sorted_chunks.len());
+
+        for (key, main_entity, tilemap_transform, image_handle_id, chunk_meta) in sorted_chunks {
+            chunk_meta.tilemap_gpu_data.clear();
+            chunk_meta.tilemap_gpu_data.push(&TilemapGpuData {
+                transform: tilemap_transform.to_matrix(),
+                tile_size: chunk_meta.tile_size.as_vec2(),
+                texture_size: chunk_meta.texture_size.as_vec2(),
             });
 
-            transparent_phase.items.reserve(sorted_chunks.len());
+            chunk_meta.tilemap_gpu_data.write_buffer(&render_device, &render_queue);
+            chunk_meta.vertices.write_buffer(&render_device, &render_queue);
 
-            // Render all chunks.
-            for (key, tilemap_transform, chunk_meta) in sorted_chunks.into_iter() {
-                let (tilemap_entity, _) = key;
+            chunk_meta.tilemap_gpu_data_bind_group = Some(render_device.create_bind_group(
+                Some("tilemap_gpu_data_bind_group"),
+                &pipeline_cache.get_bind_group_layout(&tilemap_pipeline.tilemap_gpu_data_layout),
+                &[BindGroupEntry {
+                    binding: 0,
+                    resource: chunk_meta.tilemap_gpu_data.binding().unwrap(),
+                }],
+            ));
 
-                chunk_meta.tilemap_gpu_data.clear();
-                chunk_meta.tilemap_gpu_data.push(&TilemapGpuData {
-                    transform: tilemap_transform.to_matrix(),
-                    tile_size: chunk_meta.tile_size.as_vec2(),
-                    texture_size: chunk_meta.texture_size.as_vec2(),
-                });
+            // These items will be sorted by depth with other phase items
+            let sort_key = FloatOrd(tilemap_transform.translation().z);
+            let vertex_count = chunk_meta.vertices.len() as u32;
 
-                chunk_meta.tilemap_gpu_data.write_buffer(&render_device, &render_queue);
-                chunk_meta.vertices.write_buffer(&render_device, &render_queue);
-
-                chunk_meta.tilemap_gpu_data_bind_group = Some(render_device.create_bind_group(
-                    Some("tilemap_gpu_data_bind_group"),
-                    &pipeline_cache.get_bind_group_layout(&tilemap_pipeline.tilemap_gpu_data_layout),
-                    &[BindGroupEntry {
-                        binding: 0,
-                        resource: chunk_meta.tilemap_gpu_data.binding().unwrap(),
-                    }],
-                ));
-
-                let translation = tilemap_transform.translation();
-
-                // These items will be sorted by depth with other phase items
-                let sort_key = FloatOrd(translation.z);
-
-                let vertex_count = chunk_meta.vertices.len() as u32;
-
-                let batch = TilemapBatch {
+            let batch_entity = commands
+                .spawn(TilemapBatch {
                     chunk_key: *key,
-                    image_handle_id: *tilemap_image_handle_ids.get(tilemap_entity).unwrap(),
+                    image_handle_id,
                     range: 0..vertex_count,
-                };
+                })
+                .id();
 
-                let batch_entity = commands.spawn(batch).id();
-
-                let main_entity = tilemap_main_entities.get(tilemap_entity).unwrap();
-
-                transparent_phase.add_transient(Transparent2d {
-                    draw_function: draw_tilemap_function,
-                    pipeline,
-                    entity: (batch_entity, *main_entity),
-                    sort_key,
-                    batch_range: 0..1,
-                    extracted_index: usize::MAX,
-                    extra_index: PhaseItemExtraIndex::None,
-                    indexed: false,
-                });
-            }
+            transparent_phase.add_transient(Transparent2d {
+                draw_function: draw_tilemap_function,
+                pipeline,
+                entity: (batch_entity, main_entity),
+                sort_key,
+                batch_range: 0..1,
+                extracted_index: usize::MAX,
+                extra_index: PhaseItemExtraIndex::None,
+                indexed: false,
+            });
         }
     }
 }

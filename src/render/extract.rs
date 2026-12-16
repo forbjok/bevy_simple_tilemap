@@ -31,10 +31,10 @@ pub fn extract_tilemap_events(
 
 #[allow(clippy::type_complexity)]
 pub fn extract_tilemaps(
-    mut extracted_tilemaps: ResMut<ExtractedTilemaps>,
+    mut commands: Commands,
     images: Extract<Res<Assets<Image>>>,
     texture_atlases: Extract<Res<Assets<TextureAtlasLayout>>>,
-    tilemap_query: Extract<Query<(Entity, RenderEntity, &ViewVisibility, &TileMap, &GlobalTransform)>>,
+    tilemap_query: Extract<Query<(RenderEntity, &ViewVisibility, &TileMap, &GlobalTransform)>>,
     window_query: Extract<Query<&Window>>,
     camera_transform_query: Extract<Query<&GlobalTransform, With<Camera2d>>>,
 ) {
@@ -98,100 +98,100 @@ pub fn extract_tilemaps(
         camera_rects
     };
 
-    extracted_tilemaps.tilemaps.clear();
-
-    for (main_entity, render_entity, view_visibility, tilemap, transform) in tilemap_query.iter() {
+    for (render_entity, view_visibility, tilemap, transform) in tilemap_query.iter() {
         if !view_visibility.get() {
+            commands.entity(render_entity).remove::<ExtractedTilemap>();
             continue;
         }
 
-        if let Some(texture_atlas) = texture_atlases.get(&tilemap.texture_atlas_layout)
-            && images.contains(&tilemap.image)
-        {
-            let (scale, _, _) = transform.to_scale_rotation_translation();
+        let (Some(texture_atlas), true) = (
+            texture_atlases.get(&tilemap.texture_atlas_layout),
+            images.contains(&tilemap.image),
+        ) else {
+            commands.entity(render_entity).remove::<ExtractedTilemap>();
+            continue;
+        };
 
-            // Determine tile size in pixels from first sprite in TextureAtlas.
-            // It is assumed and mandated that all sprites in the sprite sheet are the same size.
-            let tile0_tex = texture_atlas.textures.first().unwrap();
-            let tile_size = uvec2(tile0_tex.width(), tile0_tex.height());
+        let (scale, _, _) = transform.to_scale_rotation_translation();
 
-            let chunk_pixel_size = uvec2(CHUNK_WIDTH, CHUNK_HEIGHT) * tile_size;
-            let chunk_pixel_size = chunk_pixel_size * scale.truncate().as_uvec2();
+        // Determine tile size in pixels from first sprite in TextureAtlas.
+        // It is assumed and mandated that all sprites in the sprite sheet are the same size.
+        let tile0_tex = texture_atlas.textures.first().unwrap();
+        let tile_size = uvec2(tile0_tex.width(), tile0_tex.height());
 
-            let chunk_iter = tilemap.chunks.iter();
+        let chunk_pixel_size = uvec2(CHUNK_WIDTH, CHUNK_HEIGHT) * tile_size;
+        let chunk_pixel_size = chunk_pixel_size * scale.truncate().as_uvec2();
 
-            // Exclude chunks that are not visible
-            let chunks: Vec<_> = chunk_iter
-                .filter_map(|(_, chunk)| {
-                    let chunk_translation =
-                        (chunk.origin.truncate().as_vec2() * tile_size.as_vec2()).extend(chunk.origin.z as f32);
-                    let chunk_translation = transform.mul(chunk_translation);
+        let chunk_iter = tilemap.chunks.iter();
 
-                    let chunk_rect = Rect {
-                        anchor: Anchor::BottomLeft,
-                        position: chunk_translation.truncate(),
-                        size: chunk_pixel_size.as_vec2(),
-                    };
+        // Exclude chunks that are not visible
+        let chunks: Vec<_> = chunk_iter
+            .filter_map(|(_, chunk)| {
+                let chunk_translation =
+                    (chunk.origin.truncate().as_vec2() * tile_size.as_vec2()).extend(chunk.origin.z as f32);
+                let chunk_translation = transform.mul(chunk_translation);
 
-                    if camera_rects.iter().all(|cr| !cr.is_intersecting(&chunk_rect)) {
-                        // Chunk is outside the camera, skip it.
-                        return None;
-                    }
+                let chunk_rect = Rect {
+                    anchor: Anchor::BottomLeft,
+                    position: chunk_translation.truncate(),
+                    size: chunk_pixel_size.as_vec2(),
+                };
 
-                    Some(chunk)
-                })
-                .collect();
+                if camera_rects.iter().all(|cr| !cr.is_intersecting(&chunk_rect)) {
+                    // Chunk is outside the camera, skip it.
+                    return None;
+                }
 
-            let visible_chunks: Vec<IVec3> = chunks.iter().map(|c| c.origin).collect();
+                Some(chunk)
+            })
+            .collect();
 
-            #[cfg(target_arch = "wasm32")]
-            let chunk_iter = chunks.iter();
-            #[cfg(not(target_arch = "wasm32"))]
-            let chunk_iter = chunks.par_iter();
+        let visible_chunks: Vec<IVec3> = chunks.iter().map(|c| c.origin).collect();
 
-            // Extract chunks
-            let chunks: Vec<ExtractedChunk> = chunk_iter
-                .filter_map(|chunk| {
-                    #[cfg(target_arch = "wasm32")]
-                    let tile_iter = chunk.tiles.iter();
-                    #[cfg(not(target_arch = "wasm32"))]
-                    let tile_iter = chunk.tiles.par_iter();
+        #[cfg(target_arch = "wasm32")]
+        let chunk_iter = chunks.iter();
+        #[cfg(not(target_arch = "wasm32"))]
+        let chunk_iter = chunks.par_iter();
 
-                    let tiles: Vec<ExtractedTile> = tile_iter
-                        .enumerate()
-                        .filter_map(|(i, tile)| {
-                            if let Some(tile) = tile {
-                                let rect = texture_atlas.textures[tile.sprite_index as usize];
+        // Extract chunks
+        let chunks: Vec<ExtractedChunk> = chunk_iter
+            .filter_map(|chunk| {
+                #[cfg(target_arch = "wasm32")]
+                let tile_iter = chunk.tiles.iter();
+                #[cfg(not(target_arch = "wasm32"))]
+                let tile_iter = chunk.tiles.par_iter();
 
-                                Some(ExtractedTile {
-                                    pos: chunk.origin.truncate() + row_major_pos(i),
-                                    rect,
-                                    color: tile.color.into(),
-                                    flags: tile.flags,
-                                })
-                            } else {
-                                None
-                            }
-                        })
-                        .collect();
+                let tiles: Vec<ExtractedTile> = tile_iter
+                    .enumerate()
+                    .filter_map(|(i, tile)| {
+                        if let Some(tile) = tile {
+                            let rect = texture_atlas.textures[tile.sprite_index as usize];
 
-                    Some(ExtractedChunk {
-                        origin: chunk.origin,
-                        tiles,
+                            Some(ExtractedTile {
+                                pos: chunk.origin.truncate() + row_major_pos(i),
+                                rect,
+                                color: tile.color.into(),
+                                flags: tile.flags,
+                            })
+                        } else {
+                            None
+                        }
                     })
-                })
-                .collect();
+                    .collect();
 
-            extracted_tilemaps.tilemaps.insert(
-                (render_entity, main_entity.into()),
-                ExtractedTilemap {
-                    transform: *transform,
-                    image_handle_id: tilemap.image.id(),
-                    tile_size,
-                    chunks,
-                    visible_chunks,
-                },
-            );
-        }
+                Some(ExtractedChunk {
+                    origin: chunk.origin,
+                    tiles,
+                })
+            })
+            .collect();
+
+        commands.entity(render_entity).insert(ExtractedTilemap {
+            transform: *transform,
+            image_handle_id: tilemap.image.id(),
+            tile_size,
+            chunks,
+            visible_chunks,
+        });
     }
 }

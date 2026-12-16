@@ -6,10 +6,7 @@ use bevy::{
     math::{IVec2, IVec3, Mat4, URect, UVec2, Vec2},
     platform::collections::HashMap,
     prelude::{AssetEvent, AssetId, Component, Entity, GlobalTransform, Handle, Image, Resource, Shader},
-    render::{
-        render_resource::{BindGroup, BufferUsages, DynamicUniformBuffer, RawBufferVec, ShaderType},
-        sync_world::MainEntity,
-    },
+    render::render_resource::{BindGroup, BufferUsages, DynamicUniformBuffer, RawBufferVec, ShaderType},
 };
 use bytemuck::{Pod, Zeroable};
 
@@ -34,17 +31,13 @@ pub struct ExtractedChunk {
     pub tiles: Vec<ExtractedTile>,
 }
 
+#[derive(Component)]
 pub struct ExtractedTilemap {
     pub transform: GlobalTransform,
     pub image_handle_id: AssetId<Image>,
     pub tile_size: UVec2,
     pub chunks: Vec<ExtractedChunk>,
     pub visible_chunks: Vec<IVec3>,
-}
-
-#[derive(Default, Resource)]
-pub struct ExtractedTilemaps {
-    pub tilemaps: HashMap<(Entity, MainEntity), ExtractedTilemap>,
 }
 
 #[derive(Default, Resource)]

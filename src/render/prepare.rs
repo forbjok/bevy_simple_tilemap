@@ -26,10 +26,10 @@ pub fn prepare_tilemaps(
     pipeline_cache: Res<PipelineCache>,
     mut image_bind_groups: ResMut<ImageBindGroups>,
     gpu_images: Res<RenderAssets<GpuImage>>,
-    mut tilemap_query: Query<(Entity, &mut ExtractedTilemap)>,
+    mut tilemap_query: Query<(&mut ExtractedTilemap, &mut TilemapRenderData)>,
     events: Res<TilemapAssetEvents>,
 ) {
-    // If an image has changed, the GpuImage has (probably) changed
+    // Invalidate modified or removed image bind groups
     for event in &events.images {
         match event {
             AssetEvent::Modified { id } | AssetEvent::Removed { id } => {
@@ -39,10 +39,9 @@ pub fn prepare_tilemaps(
         }
     }
 
-    let mut visible_chunks: HashSet<ChunkKey> = default();
+    let mut has_visible_chunks = false;
 
-    // Build mesh vertices in parallel and create material bind groups
-    for (entity, mut tilemap) in tilemap_query.iter_mut() {
+    for (mut tilemap, mut render_data) in tilemap_query.iter_mut() {
         let Some(gpu_image) = gpu_images.get(tilemap.image_handle_id) else {
             continue;
         };
@@ -62,11 +61,11 @@ pub fn prepare_tilemaps(
                 )
             });
 
-        let chonks: Vec<(ExtractedChunk, Option<(ChunkKey, ChunkMeta)>)> = tilemap
+        let chonks: Vec<(ExtractedChunk, Option<(IVec3, ChunkMeta)>)> = tilemap
             .chunks
             .drain(..)
             .map(|c| {
-                let entry = tilemap_meta.chunks.remove_entry(&(entity, c.origin));
+                let entry = render_data.chunks.remove_entry(&c.origin);
                 (c, entry)
             })
             .collect();
@@ -76,10 +75,9 @@ pub fn prepare_tilemaps(
         #[cfg(not(target_arch = "wasm32"))]
         let chonk_iter = chonks.into_par_iter();
 
-        let results: Vec<(ChunkKey, ChunkMeta)> = chonk_iter
+        let results: Vec<(IVec3, ChunkMeta)> = chonk_iter
             .map(|(chunk, chunk_meta)| {
-                let (key, mut chunk_meta) =
-                    chunk_meta.unwrap_or_else(|| ((entity, chunk.origin), ChunkMeta::default()));
+                let (origin, mut chunk_meta) = chunk_meta.unwrap_or_else(|| (chunk.origin, ChunkMeta::default()));
 
                 chunk_meta.tile_size = tile_size;
                 chunk_meta.texture_size = texture_size;
@@ -104,27 +102,57 @@ pub fn prepare_tilemaps(
                     });
                 }
 
-                (key, chunk_meta)
+                (origin, chunk_meta)
             })
             .collect();
 
-        // (Re-)Insert chunk metadata into the HashMap
-        for (key, chunk_meta) in results {
-            tilemap_meta.chunks.insert(key, chunk_meta);
+        for (origin, chunk_meta) in results {
+            render_data.chunks.insert(origin, chunk_meta);
         }
 
-        visible_chunks.extend(tilemap.visible_chunks.drain(..).map(|pos| (entity, pos)));
+        // Evict chunks no longer visible for this tilemap
+        let visible_set: HashSet<IVec3> = tilemap.visible_chunks.drain(..).collect();
+        render_data.chunks.retain(|origin, _| visible_set.contains(origin));
+
+        if !render_data.chunks.is_empty() {
+            has_visible_chunks = true;
+        }
+
+        let transform_matrix = tilemap.transform.to_matrix();
+
+        // Upload GPU data for visible chunks
+        for chunk_meta in render_data.chunks.values_mut() {
+            chunk_meta.tilemap_gpu_data.clear();
+            chunk_meta.tilemap_gpu_data.push(&TilemapGpuData {
+                transform: transform_matrix,
+                tile_size: chunk_meta.tile_size.as_vec2(),
+                texture_size: chunk_meta.texture_size.as_vec2(),
+            });
+
+            chunk_meta.tilemap_gpu_data.write_buffer(&render_device, &render_queue);
+
+            if chunk_meta.dirty {
+                chunk_meta.instances.write_buffer(&render_device, &render_queue);
+                chunk_meta.dirty = false;
+            }
+
+            if chunk_meta.tilemap_gpu_data_bind_group.is_none() {
+                chunk_meta.tilemap_gpu_data_bind_group = Some(render_device.create_bind_group(
+                    Some("tilemap_gpu_data_bind_group"),
+                    &pipeline_cache.get_bind_group_layout(&tilemap_pipeline.tilemap_gpu_data_layout),
+                    &[BindGroupEntry {
+                        binding: 0,
+                        resource: chunk_meta.tilemap_gpu_data.binding().unwrap(),
+                    }],
+                ));
+            }
+        }
     }
 
-    // Clean out cached data for chunks that are not visible anymore
-    tilemap_meta.chunks.retain(|k, _| visible_chunks.contains(k));
-
-    // If there are no visible chunks, return immediately
-    if tilemap_meta.chunks.is_empty() {
+    if !has_visible_chunks {
         return;
     }
 
-    // Create the shared view bind group once
     if let Some(view_binding) = view_uniforms.uniforms.binding() {
         tilemap_meta.view_bind_group = Some(render_device.create_bind_group(
             Some("tilemap_view_bind_group"),
@@ -136,39 +164,5 @@ pub fn prepare_tilemaps(
         ));
     } else {
         tilemap_meta.view_bind_group = None;
-    }
-
-    // Upload vertex & uniform buffers to the GPU once per visible chunk
-    for (key, chunk_meta) in tilemap_meta.chunks.iter_mut() {
-        let Ok((_, tilemap)) = tilemap_query.get(key.0) else {
-            continue;
-        };
-
-        chunk_meta.tilemap_gpu_data.clear();
-        chunk_meta.tilemap_gpu_data.push(&TilemapGpuData {
-            transform: tilemap.transform.to_matrix(),
-            tile_size: chunk_meta.tile_size.as_vec2(),
-            texture_size: chunk_meta.texture_size.as_vec2(),
-        });
-
-        chunk_meta.tilemap_gpu_data.write_buffer(&render_device, &render_queue);
-
-        // Only re-upload vertex buffer if the chunk is dirty
-        if chunk_meta.dirty {
-            chunk_meta.instances.write_buffer(&render_device, &render_queue);
-            chunk_meta.dirty = false;
-        }
-
-        // Bind group only needs to be created once when first initialized (or if buffer reallocated)
-        if chunk_meta.tilemap_gpu_data_bind_group.is_none() {
-            chunk_meta.tilemap_gpu_data_bind_group = Some(render_device.create_bind_group(
-                Some("tilemap_gpu_data_bind_group"),
-                &pipeline_cache.get_bind_group_layout(&tilemap_pipeline.tilemap_gpu_data_layout),
-                &[BindGroupEntry {
-                    binding: 0,
-                    resource: chunk_meta.tilemap_gpu_data.binding().unwrap(),
-                }],
-            ));
-        }
     }
 }

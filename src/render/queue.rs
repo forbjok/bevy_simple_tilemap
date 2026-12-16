@@ -69,7 +69,8 @@ pub fn queue_tilemaps(
 
             let batch_entity = commands
                 .spawn(TilemapBatch {
-                    chunk_key: *key,
+                    tilemap_entity: key.0,
+                    chunk_origin: key.1,
                     image_handle_id: *image_handle_id,
                 })
                 .id();

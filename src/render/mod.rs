@@ -92,11 +92,13 @@ impl Default for ChunkMeta {
     }
 }
 
-pub type ChunkKey = (Entity, IVec3);
+#[derive(Component, Default)]
+pub struct TilemapRenderData {
+    pub chunks: HashMap<IVec3, ChunkMeta>,
+}
 
 #[derive(Resource)]
 pub struct TilemapMeta {
-    chunks: HashMap<ChunkKey, ChunkMeta>,
     view_bind_group: Option<BindGroup>,
     quad_vertex_buffer: Buffer,
     quad_index_buffer: Buffer,
@@ -105,7 +107,8 @@ pub struct TilemapMeta {
 #[derive(Component, PartialEq, Clone, Eq)]
 pub struct TilemapBatch {
     image_handle_id: AssetId<Image>,
-    chunk_key: (Entity, IVec3),
+    pub tilemap_entity: Entity,
+    pub chunk_origin: IVec3,
 }
 
 #[derive(Default, Resource)]
@@ -158,7 +161,6 @@ impl FromWorld for TilemapMeta {
         });
 
         Self {
-            chunks: HashMap::default(),
             view_bind_group: None,
             quad_vertex_buffer,
             quad_index_buffer,

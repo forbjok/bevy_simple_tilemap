@@ -36,7 +36,7 @@ pub fn extract_tilemaps(
     texture_atlases: Extract<Res<Assets<TextureAtlasLayout>>>,
     tilemap_query: Extract<Query<(RenderEntity, &ViewVisibility, &TileMap, &GlobalTransform)>>,
     camera_query: Extract<Query<(&Camera, &GlobalTransform), With<Camera2d>>>,
-    tilemap_meta: Res<TilemapMeta>,
+    render_data_query: Query<&TilemapRenderData>,
 ) {
     enum Anchor {
         BottomLeft,
@@ -143,9 +143,12 @@ pub fn extract_tilemaps(
 
         let visible_chunks: Vec<IVec3> = chunks.iter().map(|c| c.origin).collect();
 
+        // Look up this tilemap's existing render cache (if it has been prepared before)
+        let cached_chunks = render_data_query.get(render_entity).ok().map(|rd| &rd.chunks);
+
         let dirty_chunks: Vec<_> = chunks
             .into_iter()
-            .filter(|chunk| match tilemap_meta.chunks.get(&(render_entity, chunk.origin)) {
+            .filter(|chunk| match cached_chunks.and_then(|c| c.get(&chunk.origin)) {
                 Some(chunk_meta) => chunk.revision != chunk_meta.revision,
                 None => true,
             })
@@ -190,12 +193,15 @@ pub fn extract_tilemaps(
             })
             .collect();
 
-        commands.entity(render_entity).insert(ExtractedTilemap {
-            transform: *transform,
-            image_handle_id: tilemap.image.id(),
-            tile_size,
-            chunks,
-            visible_chunks,
-        });
+        commands
+            .entity(render_entity)
+            .insert(ExtractedTilemap {
+                transform: *transform,
+                image_handle_id: tilemap.image.id(),
+                tile_size,
+                chunks,
+                visible_chunks,
+            })
+            .insert_if_new(TilemapRenderData::default());
     }
 }

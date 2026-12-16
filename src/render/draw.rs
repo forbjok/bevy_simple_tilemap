@@ -55,12 +55,8 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetTilemapTextureBindGro
             return RenderCommandResult::Skip;
         };
 
-        let tilemap_batch = query_batch.get(entity).unwrap();
-        let Some(image_bind_group) = image_bind_groups
-            .into_inner()
-            .values
-            .get(&tilemap_batch.image_handle_id)
-        else {
+        let batch = query_batch.get(entity).unwrap();
+        let Some(image_bind_group) = image_bind_groups.into_inner().values.get(&batch.image_handle_id) else {
             return RenderCommandResult::Skip;
         };
 
@@ -72,7 +68,7 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetTilemapTextureBindGro
 
 pub struct SetTilemapTileGpuDataBindGroup<const I: usize>;
 impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetTilemapTileGpuDataBindGroup<I> {
-    type Param = (SRes<TilemapMeta>, SQuery<Read<TilemapBatch>>);
+    type Param = (SQuery<Read<TilemapRenderData>>, SQuery<Read<TilemapBatch>>);
     type ViewQuery = ();
     type ItemQuery = Entity;
 
@@ -80,17 +76,23 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetTilemapTileGpuDataBin
         _item: &P,
         _view: (),
         entity: Option<Entity>,
-        (tilemap_meta, query_batch): SystemParamItem<'w, '_, Self::Param>,
+        (query_render_data, query_batch): SystemParamItem<'w, '_, Self::Param>,
         pass: &mut TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
         let Some(entity) = entity else {
             return RenderCommandResult::Skip;
         };
 
-        let tilemap_batch = query_batch.get(entity).unwrap();
-        let Some(chunk_meta) = tilemap_meta.into_inner().chunks.get(&tilemap_batch.chunk_key) else {
+        let batch = query_batch.get(entity).unwrap();
+
+        let Ok(render_data) = query_render_data.get_inner(batch.tilemap_entity) else {
             return RenderCommandResult::Skip;
         };
+
+        let Some(chunk_meta) = render_data.chunks.get(&batch.chunk_origin) else {
+            return RenderCommandResult::Skip;
+        };
+
         let Some(gpu_data_bind_group) = chunk_meta.tilemap_gpu_data_bind_group.as_ref() else {
             return RenderCommandResult::Skip;
         };
@@ -103,7 +105,11 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetTilemapTileGpuDataBin
 
 pub struct SetVertexBuffer;
 impl<P: PhaseItem> RenderCommand<P> for SetVertexBuffer {
-    type Param = (SRes<TilemapMeta>, SQuery<Read<TilemapBatch>>);
+    type Param = (
+        SRes<TilemapMeta>,
+        SQuery<Read<TilemapRenderData>>,
+        SQuery<Read<TilemapBatch>>,
+    );
     type ViewQuery = ();
     type ItemQuery = Entity;
 
@@ -111,16 +117,21 @@ impl<P: PhaseItem> RenderCommand<P> for SetVertexBuffer {
         _item: &P,
         _view: (),
         entity: Option<Entity>,
-        (tilemap_meta, query_batch): SystemParamItem<'w, '_, Self::Param>,
+        (tilemap_meta, query_render_data, query_batch): SystemParamItem<'w, '_, Self::Param>,
         pass: &mut TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
         let Some(entity) = entity else {
             return RenderCommandResult::Skip;
         };
 
-        let tilemap_batch = query_batch.get(entity).unwrap();
+        let batch = query_batch.get(entity).unwrap();
         let tilemap_meta = tilemap_meta.into_inner();
-        let Some(chunk_meta) = tilemap_meta.chunks.get(&tilemap_batch.chunk_key) else {
+
+        let Ok(render_data) = query_render_data.get_inner(batch.tilemap_entity) else {
+            return RenderCommandResult::Skip;
+        };
+
+        let Some(chunk_meta) = render_data.chunks.get(&batch.chunk_origin) else {
             return RenderCommandResult::Skip;
         };
 
@@ -138,7 +149,7 @@ impl<P: PhaseItem> RenderCommand<P> for SetVertexBuffer {
 
 pub struct DrawTilemapBatch;
 impl<P: PhaseItem> RenderCommand<P> for DrawTilemapBatch {
-    type Param = (SRes<TilemapMeta>, SQuery<Read<TilemapBatch>>);
+    type Param = (SQuery<Read<TilemapRenderData>>, SQuery<Read<TilemapBatch>>);
     type ViewQuery = ();
     type ItemQuery = Entity;
 
@@ -146,7 +157,7 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTilemapBatch {
         _item: &P,
         _view: (),
         entity: Option<Entity>,
-        (tilemap_meta, query_batch): SystemParamItem<'w, '_, Self::Param>,
+        (query_render_data, query_batch): SystemParamItem<'w, '_, Self::Param>,
         pass: &mut TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
         let Some(entity) = entity else {
@@ -154,7 +165,12 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTilemapBatch {
         };
 
         let batch = query_batch.get(entity).unwrap();
-        let Some(chunk_meta) = tilemap_meta.into_inner().chunks.get(&batch.chunk_key) else {
+
+        let Ok(render_data) = query_render_data.get_inner(batch.tilemap_entity) else {
+            return RenderCommandResult::Skip;
+        };
+
+        let Some(chunk_meta) = render_data.chunks.get(&batch.chunk_origin) else {
             return RenderCommandResult::Skip;
         };
 

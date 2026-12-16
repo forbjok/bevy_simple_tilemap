@@ -103,6 +103,9 @@ pub fn prepare_tilemaps(
                 chunk_meta.texture_size = texture_size;
                 chunk_meta.vertices.clear();
 
+                chunk_meta.revision = chunk.revision;
+                chunk_meta.dirty = true;
+
                 let image_size_vec = texture_size.as_vec2();
                 let z = chunk.origin.z as f32;
 
@@ -193,15 +196,23 @@ pub fn prepare_tilemaps(
         });
 
         chunk_meta.tilemap_gpu_data.write_buffer(&render_device, &render_queue);
-        chunk_meta.vertices.write_buffer(&render_device, &render_queue);
 
-        chunk_meta.tilemap_gpu_data_bind_group = Some(render_device.create_bind_group(
-            Some("tilemap_gpu_data_bind_group"),
-            &pipeline_cache.get_bind_group_layout(&tilemap_pipeline.tilemap_gpu_data_layout),
-            &[BindGroupEntry {
-                binding: 0,
-                resource: chunk_meta.tilemap_gpu_data.binding().unwrap(),
-            }],
-        ));
+        // Only re-upload vertex buffer if the chunk is dirty
+        if chunk_meta.dirty {
+            chunk_meta.vertices.write_buffer(&render_device, &render_queue);
+            chunk_meta.dirty = false;
+        }
+
+        // Bind group only needs to be created once when first initialized (or if buffer reallocated)
+        if chunk_meta.tilemap_gpu_data_bind_group.is_none() {
+            chunk_meta.tilemap_gpu_data_bind_group = Some(render_device.create_bind_group(
+                Some("tilemap_gpu_data_bind_group"),
+                &pipeline_cache.get_bind_group_layout(&tilemap_pipeline.tilemap_gpu_data_layout),
+                &[BindGroupEntry {
+                    binding: 0,
+                    resource: chunk_meta.tilemap_gpu_data.binding().unwrap(),
+                }],
+            ));
+        }
     }
 }

@@ -36,6 +36,7 @@ pub fn extract_tilemaps(
     texture_atlases: Extract<Res<Assets<TextureAtlasLayout>>>,
     tilemap_query: Extract<Query<(RenderEntity, &ViewVisibility, &TileMap, &GlobalTransform)>>,
     camera_query: Extract<Query<(&Camera, &GlobalTransform), With<Camera2d>>>,
+    tilemap_meta: Res<TilemapMeta>,
 ) {
     enum Anchor {
         BottomLeft,
@@ -142,10 +143,18 @@ pub fn extract_tilemaps(
 
         let visible_chunks: Vec<IVec3> = chunks.iter().map(|c| c.origin).collect();
 
+        let dirty_chunks: Vec<_> = chunks
+            .into_iter()
+            .filter(|chunk| match tilemap_meta.chunks.get(&(render_entity, chunk.origin)) {
+                Some(chunk_meta) => chunk.revision != chunk_meta.revision,
+                None => true,
+            })
+            .collect();
+
         #[cfg(target_arch = "wasm32")]
-        let chunk_iter = chunks.iter();
+        let chunk_iter = dirty_chunks.iter();
         #[cfg(not(target_arch = "wasm32"))]
-        let chunk_iter = chunks.par_iter();
+        let chunk_iter = dirty_chunks.par_iter();
 
         // Extract chunks
         let chunks: Vec<ExtractedChunk> = chunk_iter
@@ -176,6 +185,7 @@ pub fn extract_tilemaps(
                 Some(ExtractedChunk {
                     origin: chunk.origin,
                     tiles,
+                    revision: chunk.revision,
                 })
             })
             .collect();

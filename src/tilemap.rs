@@ -1,7 +1,4 @@
-use bevy::{
-    camera::visibility::{self, VisibilityClass},
-    platform::time::Instant,
-};
+use bevy::camera::visibility::{self, VisibilityClass};
 
 use bitflags::bitflags;
 
@@ -23,7 +20,7 @@ const TILES_PER_CHUNK: usize = (CHUNK_WIDTH * CHUNK_HEIGHT) as usize;
 pub struct Chunk {
     pub origin: IVec3,
     pub tiles: Vec<Option<Tile>>,
-    pub last_change_at: Instant,
+    pub revision: u16,
 }
 
 bitflags! {
@@ -65,7 +62,7 @@ impl Chunk {
         Self {
             origin,
             tiles: vec![None; (CHUNK_WIDTH * CHUNK_HEIGHT) as usize],
-            last_change_at: Instant::now(),
+            revision: 0,
         }
     }
 
@@ -74,7 +71,7 @@ impl Chunk {
             *tile = None;
         }
 
-        self.last_change_at = Instant::now();
+        self.bump_revision();
     }
 
     fn set_tiles(&mut self, tiles: impl IntoIterator<Item = (IVec3, Option<Tile>)>) {
@@ -87,7 +84,11 @@ impl Chunk {
             self.tiles[index] = tile;
         }
 
-        self.last_change_at = Instant::now();
+        self.bump_revision();
+    }
+
+    fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
     }
 }
 

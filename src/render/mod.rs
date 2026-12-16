@@ -30,6 +30,7 @@ pub struct ExtractedTile {
 pub struct ExtractedChunk {
     pub origin: IVec3,
     pub tiles: Vec<ExtractedTile>,
+    pub revision: u16,
 }
 
 #[derive(Component)]
@@ -69,6 +70,8 @@ pub struct ChunkMeta {
     tilemap_gpu_data_bind_group: Option<BindGroup>,
     texture_size: UVec2,
     tile_size: UVec2,
+    revision: u16,
+    dirty: bool,
 }
 
 impl Default for ChunkMeta {
@@ -79,6 +82,8 @@ impl Default for ChunkMeta {
             tilemap_gpu_data_bind_group: None,
             texture_size: UVec2::ZERO,
             tile_size: UVec2::ZERO,
+            revision: 0,
+            dirty: false,
         }
     }
 }

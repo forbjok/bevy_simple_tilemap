@@ -123,22 +123,30 @@ impl<P: PhaseItem> RenderCommand<P> for SetVertexBuffer {
 
 pub struct DrawTilemapBatch;
 impl<P: PhaseItem> RenderCommand<P> for DrawTilemapBatch {
-    type Param = ();
+    type Param = (SRes<TilemapMeta>, SQuery<Read<TilemapBatch>>);
     type ViewQuery = ();
-    type ItemQuery = Read<TilemapBatch>;
+    type ItemQuery = Entity;
 
     fn render<'w>(
         _item: &P,
         _view: (),
-        batch: Option<&'_ TilemapBatch>,
-        (): SystemParamItem<'w, '_, Self::Param>,
+        entity: Option<Entity>,
+        (tilemap_meta, query_batch): SystemParamItem<'w, '_, Self::Param>,
         pass: &mut TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
-        let Some(batch) = batch else {
+        let Some(entity) = entity else {
             return RenderCommandResult::Skip;
         };
 
-        pass.draw(batch.range.clone(), 0..1);
+        let batch = query_batch.get(entity).unwrap();
+        let Some(chunk_meta) = tilemap_meta.into_inner().chunks.get(&batch.chunk_key) else {
+            return RenderCommandResult::Skip;
+        };
+
+        let vertex_count = chunk_meta.vertices.len() as u32;
+        if vertex_count > 0 {
+            pass.draw(0..vertex_count, 0..1);
+        }
 
         RenderCommandResult::Success
     }

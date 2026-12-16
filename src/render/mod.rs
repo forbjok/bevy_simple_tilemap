@@ -1,5 +1,3 @@
-use std::ops::Range;
-
 use bevy::{
     asset::uuid_handle,
     color::LinearRgba,
@@ -99,7 +97,6 @@ pub struct TilemapMeta {
 #[derive(Component, PartialEq, Clone, Eq)]
 pub struct TilemapBatch {
     image_handle_id: AssetId<Image>,
-    range: Range<u32>,
     chunk_key: (Entity, IVec3),
 }
 

@@ -43,19 +43,13 @@ pub fn queue_tilemaps(
         let mut sorted_chunks: Vec<_> = tilemap_meta
             .chunks
             .iter()
-            .filter_map(|(key, chunk_meta)| {
+            .filter_map(|(key, _chunk_meta)| {
                 let (main_entity, tilemap) = tilemap_query.get(key.0).ok()?;
-                Some((
-                    key,
-                    *main_entity,
-                    tilemap.transform,
-                    tilemap.image_handle_id,
-                    chunk_meta.vertices.len() as u32,
-                ))
+                Some((key, *main_entity, tilemap.transform, tilemap.image_handle_id))
             })
             .collect();
 
-        sorted_chunks.sort_unstable_by(|((_, a), _, att, _, _), ((_, b), _, btt, _, _)| {
+        sorted_chunks.sort_unstable_by(|((_, a), _, att, _), ((_, b), _, btt, _)| {
             match att.translation().z.partial_cmp(&btt.translation().z) {
                 Some(Ordering::Equal) | None => a.z.cmp(&b.z),
                 Some(other) => other,
@@ -64,14 +58,13 @@ pub fn queue_tilemaps(
 
         transparent_phase.items.reserve(sorted_chunks.len());
 
-        for (key, main_entity, tilemap_transform, image_handle_id, vertex_count) in sorted_chunks {
+        for (key, main_entity, tilemap_transform, image_handle_id) in sorted_chunks {
             let sort_key = FloatOrd(tilemap_transform.translation().z);
 
             let batch_entity = commands
                 .spawn(TilemapBatch {
                     chunk_key: *key,
                     image_handle_id,
-                    range: 0..vertex_count,
                 })
                 .id();
 

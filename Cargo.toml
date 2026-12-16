@@ -32,3 +32,13 @@ features = ["bevy_text", "gamepad", "png", "wayland", "webgl2", "x11"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1.12.0"
+
+[features]
+dev = ["bevy/dynamic_linking"]
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+opt-level = 3

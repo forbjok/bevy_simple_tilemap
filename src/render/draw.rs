@@ -27,11 +27,11 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetTilemapViewBindGroup<
         tilemap_meta: SystemParamItem<'w, '_, Self::Param>,
         pass: &mut TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
-        pass.set_bind_group(
-            I,
-            tilemap_meta.into_inner().view_bind_group.as_ref().unwrap(),
-            &[view_uniform.offset],
-        );
+        let Some(view_bind_group) = tilemap_meta.into_inner().view_bind_group.as_ref() else {
+            return RenderCommandResult::Skip;
+        };
+
+        pass.set_bind_group(I, view_bind_group, &[view_uniform.offset]);
 
         RenderCommandResult::Success
     }
@@ -55,13 +55,15 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetTilemapTextureBindGro
         };
 
         let tilemap_batch = query_batch.get(entity).unwrap();
-        let image_bind_groups = image_bind_groups.into_inner();
+        let Some(image_bind_group) = image_bind_groups
+            .into_inner()
+            .values
+            .get(&tilemap_batch.image_handle_id)
+        else {
+            return RenderCommandResult::Skip;
+        };
 
-        pass.set_bind_group(
-            I,
-            image_bind_groups.values.get(&tilemap_batch.image_handle_id).unwrap(),
-            &[],
-        );
+        pass.set_bind_group(I, image_bind_group, &[]);
 
         RenderCommandResult::Success
     }
@@ -85,9 +87,14 @@ impl<P: PhaseItem, const I: usize> RenderCommand<P> for SetTilemapTileGpuDataBin
         };
 
         let tilemap_batch = query_batch.get(entity).unwrap();
-        let chunk_meta = tilemap_meta.into_inner().chunks.get(&tilemap_batch.chunk_key).unwrap();
+        let Some(chunk_meta) = tilemap_meta.into_inner().chunks.get(&tilemap_batch.chunk_key) else {
+            return RenderCommandResult::Skip;
+        };
+        let Some(gpu_data_bind_group) = chunk_meta.tilemap_gpu_data_bind_group.as_ref() else {
+            return RenderCommandResult::Skip;
+        };
 
-        pass.set_bind_group(I, chunk_meta.tilemap_gpu_data_bind_group.as_ref().unwrap(), &[0]);
+        pass.set_bind_group(I, gpu_data_bind_group, &[0]);
 
         RenderCommandResult::Success
     }
@@ -111,7 +118,9 @@ impl<P: PhaseItem> RenderCommand<P> for SetVertexBuffer {
         };
 
         let tilemap_batch = query_batch.get(entity).unwrap();
-        let chunk_meta = tilemap_meta.into_inner().chunks.get(&tilemap_batch.chunk_key).unwrap();
+        let Some(chunk_meta) = tilemap_meta.into_inner().chunks.get(&tilemap_batch.chunk_key) else {
+            return RenderCommandResult::Skip;
+        };
 
         if let Some(buffer) = chunk_meta.vertices.buffer() {
             pass.set_vertex_buffer(0, buffer.slice(..));

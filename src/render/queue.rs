@@ -1,5 +1,3 @@
-use std::cmp::Ordering;
-
 use bevy::core_pipeline::core_2d::Transparent2d;
 use bevy::ecs::prelude::*;
 use bevy::extract::MainEntity;
@@ -13,25 +11,49 @@ use super::draw::DrawTilemap;
 use super::pipeline::{TilemapPipeline, TilemapPipelineKey};
 use super::*;
 
+const LAYER_Z_EPSILON: f32 = 1e-4;
+
 #[allow(clippy::too_many_arguments)]
 pub fn queue_tilemaps(
     mut commands: Commands,
     draw_functions: Res<DrawFunctions<Transparent2d>>,
-    tilemap_meta: Res<TilemapMeta>,
     tilemap_pipeline: Res<TilemapPipeline>,
     mut pipelines: ResMut<SpecializedRenderPipelines<TilemapPipeline>>,
     pipeline_cache: Res<PipelineCache>,
-    tilemap_query: Query<(&MainEntity, &ExtractedTilemap)>,
+    tilemap_query: Query<(Entity, &MainEntity, &ExtractedTilemap)>,
     mut transparent_render_phases: ResMut<ViewSortedRenderPhases<Transparent2d>>,
     views: Query<(&ExtractedView, &Msaa), With<ExtractedView>>,
 ) {
-    if tilemap_meta.chunks.is_empty() || tilemap_meta.view_bind_group.is_none() {
+    let draw_tilemap_function = draw_functions.read().get_id::<DrawTilemap>().unwrap();
+
+    // Collect and sort all visible chunks across extracted tilemaps once
+    let mut sorted_chunks: Vec<_> = tilemap_query
+        .iter()
+        .flat_map(|(entity, main_entity, tilemap)| {
+            tilemap.visible_chunks.iter().map(move |&chunk_origin| {
+                (
+                    (entity, chunk_origin),
+                    *main_entity,
+                    tilemap.transform,
+                    tilemap.image_handle_id,
+                )
+            })
+        })
+        .collect();
+
+    if sorted_chunks.is_empty() {
         return;
     }
 
-    let draw_tilemap_function = draw_functions.read().get_id::<DrawTilemap>().unwrap();
+    sorted_chunks.sort_unstable_by(|((a_ent, a), _, att, _), ((b_ent, b), _, btt, _)| {
+        att.translation()
+            .z
+            .total_cmp(&btt.translation().z)
+            .then_with(|| a.z.cmp(&b.z))
+            .then_with(|| a_ent.cmp(b_ent))
+    });
 
-    // Sort and queue visible chunks per view
+    // Queue visible chunks per view
     for (view, msaa) in views.iter() {
         let Some(transparent_phase) = transparent_render_phases.get_mut(&view.retained_view_entity) else {
             continue;
@@ -40,38 +62,22 @@ pub fn queue_tilemaps(
         let key = TilemapPipelineKey::from_msaa_samples(msaa.samples());
         let pipeline = pipelines.specialize(&pipeline_cache, &tilemap_pipeline, key);
 
-        let mut sorted_chunks: Vec<_> = tilemap_meta
-            .chunks
-            .iter()
-            .filter_map(|(key, _chunk_meta)| {
-                let (main_entity, tilemap) = tilemap_query.get(key.0).ok()?;
-                Some((key, *main_entity, tilemap.transform, tilemap.image_handle_id))
-            })
-            .collect();
-
-        sorted_chunks.sort_unstable_by(|((_, a), _, att, _), ((_, b), _, btt, _)| {
-            match att.translation().z.partial_cmp(&btt.translation().z) {
-                Some(Ordering::Equal) | None => a.z.cmp(&b.z),
-                Some(other) => other,
-            }
-        });
-
         transparent_phase.items.reserve(sorted_chunks.len());
 
-        for (key, main_entity, tilemap_transform, image_handle_id) in sorted_chunks {
-            let sort_key = FloatOrd(tilemap_transform.translation().z);
+        for (key, main_entity, tilemap_transform, image_handle_id) in &sorted_chunks {
+            let sort_key = FloatOrd(tilemap_transform.translation().z + (key.1.z as f32 * LAYER_Z_EPSILON));
 
             let batch_entity = commands
                 .spawn(TilemapBatch {
                     chunk_key: *key,
-                    image_handle_id,
+                    image_handle_id: *image_handle_id,
                 })
                 .id();
 
             transparent_phase.add_transient(Transparent2d {
                 draw_function: draw_tilemap_function,
                 pipeline,
-                entity: (batch_entity, main_entity),
+                entity: (batch_entity, *main_entity),
                 sort_key,
                 batch_range: 0..1,
                 extracted_index: usize::MAX,

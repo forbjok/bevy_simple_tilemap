@@ -87,7 +87,6 @@ pub fn prepare_tilemaps(
                 chunk_meta.dirty = true;
 
                 let image_size_vec = texture_size.as_vec2();
-                let z = chunk.origin.z as f32;
 
                 for tile in chunk.tiles.iter() {
                     let rect = tile.rect.as_rect();
@@ -95,7 +94,7 @@ pub fn prepare_tilemaps(
                     let uv_size = rect.size() / image_size_vec;
 
                     chunk_meta.instances.push(TileInstance {
-                        position: [tile.pos.x as f32, tile.pos.y as f32, z],
+                        position: [tile.pos.x as f32, tile.pos.y as f32],
                         uv_rect: [uv_min.x, uv_min.y, uv_size.x, uv_size.y],
                         color: tile.color.to_f32_array(),
                         flags: tile.flags.bits(),
@@ -121,12 +120,13 @@ pub fn prepare_tilemaps(
         let transform_matrix = tilemap.transform.to_matrix();
 
         // Upload GPU data for visible chunks
-        for chunk_meta in render_data.chunks.values_mut() {
+        for (origin, chunk_meta) in render_data.chunks.iter_mut() {
             chunk_meta.tilemap_gpu_data.clear();
             chunk_meta.tilemap_gpu_data.push(&TilemapGpuData {
                 transform: transform_matrix,
                 tile_size: chunk_meta.tile_size.as_vec2(),
                 texture_size: chunk_meta.texture_size.as_vec2(),
+                z: origin.z as f32,
             });
 
             chunk_meta.tilemap_gpu_data.write_buffer(&render_device, &render_queue);

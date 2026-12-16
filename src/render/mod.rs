@@ -54,18 +54,19 @@ pub struct TilemapAssetEvents {
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
 pub struct TileInstance {
-    pub position: [f32; 3], // Tile grid/world position (x, y, z)
+    pub position: [f32; 2], // Tile grid/world position (x, y)
     pub uv_rect: [f32; 4],  // [uv_min.x, uv_min.y, uv_size.x, uv_size.y] in normalized atlas space
     pub color: [f32; 4],    // RGBA tint
     pub flags: u32,         // TileFlags bits (FLIP_X, FLIP_Y)
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Default, Pod, Zeroable, ShaderType)]
+#[derive(Copy, Clone, Default, ShaderType)]
 pub struct TilemapGpuData {
     pub transform: Mat4,
     pub tile_size: Vec2,
     pub texture_size: Vec2,
+    pub z: f32,
 }
 
 pub struct ChunkMeta {

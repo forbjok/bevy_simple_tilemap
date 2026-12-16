@@ -95,28 +95,28 @@ impl SpecializedRenderPipeline for TilemapPipeline {
             array_stride: std::mem::size_of::<TileInstance>() as u64,
             step_mode: VertexStepMode::Instance,
             attributes: vec![
-                // @location(2) instance_pos
+                // @location(2) instance_pos: vec2<f32>
                 VertexAttribute {
-                    format: VertexFormat::Float32x3,
+                    format: VertexFormat::Float32x2,
                     offset: 0,
                     shader_location: 2,
                 },
                 // @location(3) instance_uv_rect (min_x, min_y, size_x, size_y)
                 VertexAttribute {
                     format: VertexFormat::Float32x4,
-                    offset: 12,
+                    offset: 8,
                     shader_location: 3,
                 },
                 // @location(4) instance_color
                 VertexAttribute {
                     format: VertexFormat::Float32x4,
-                    offset: 28,
+                    offset: 24,
                     shader_location: 4,
                 },
                 // @location(5) instance_flags
                 VertexAttribute {
                     format: VertexFormat::Uint32,
-                    offset: 44,
+                    offset: 40,
                     shader_location: 5,
                 },
             ],

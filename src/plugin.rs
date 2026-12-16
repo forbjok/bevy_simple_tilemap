@@ -30,7 +30,6 @@ impl Plugin for SimpleTileMapPlugin {
             render_app
                 .init_resource::<ImageBindGroups>()
                 .init_resource::<SpecializedRenderPipelines<TilemapPipeline>>()
-                .init_resource::<TilemapMeta>()
                 .init_resource::<TilemapAssetEvents>()
                 .add_render_command::<Transparent2d, DrawTilemap>()
                 .add_systems(
@@ -52,7 +51,9 @@ impl Plugin for SimpleTileMapPlugin {
 
     fn finish(&self, app: &mut App) {
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-            render_app.init_resource::<TilemapPipeline>();
+            render_app
+                .init_resource::<TilemapPipeline>()
+                .init_resource::<TilemapMeta>();
         }
     }
 }

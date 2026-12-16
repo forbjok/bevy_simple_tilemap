@@ -1,10 +1,16 @@
 use bevy::{
     asset::uuid_handle,
     color::LinearRgba,
+    ecs::world::FromWorld,
     math::{IVec2, IVec3, Mat4, URect, UVec2, Vec2},
     platform::collections::HashMap,
     prelude::{AssetEvent, AssetId, Component, Entity, GlobalTransform, Handle, Image, Resource, Shader},
-    render::render_resource::{BindGroup, BufferUsages, DynamicUniformBuffer, RawBufferVec, ShaderType},
+    render::{
+        render_resource::{
+            BindGroup, Buffer, BufferInitDescriptor, BufferUsages, DynamicUniformBuffer, RawBufferVec, ShaderType,
+        },
+        renderer::RenderDevice,
+    },
 };
 use bytemuck::{Pod, Zeroable};
 
@@ -47,11 +53,11 @@ pub struct TilemapAssetEvents {
 
 #[repr(C)]
 #[derive(Copy, Clone, Pod, Zeroable)]
-struct TilemapVertex {
-    pub position: [f32; 3],
-    pub uv: [f32; 2],
-    pub tile_uv: [f32; 2],
-    pub color: [f32; 4],
+pub struct TileInstance {
+    pub position: [f32; 3], // Tile grid/world position (x, y, z)
+    pub uv_rect: [f32; 4],  // [uv_min.x, uv_min.y, uv_size.x, uv_size.y] in normalized atlas space
+    pub color: [f32; 4],    // RGBA tint
+    pub flags: u32,         // TileFlags bits (FLIP_X, FLIP_Y)
 }
 
 #[repr(C)]
@@ -63,7 +69,7 @@ pub struct TilemapGpuData {
 }
 
 pub struct ChunkMeta {
-    vertices: RawBufferVec<TilemapVertex>,
+    instances: RawBufferVec<TileInstance>,
     tilemap_gpu_data: DynamicUniformBuffer<TilemapGpuData>,
     tilemap_gpu_data_bind_group: Option<BindGroup>,
     texture_size: UVec2,
@@ -75,7 +81,7 @@ pub struct ChunkMeta {
 impl Default for ChunkMeta {
     fn default() -> Self {
         Self {
-            vertices: RawBufferVec::new(BufferUsages::VERTEX),
+            instances: RawBufferVec::new(BufferUsages::VERTEX),
             tilemap_gpu_data: DynamicUniformBuffer::default(),
             tilemap_gpu_data_bind_group: None,
             texture_size: UVec2::ZERO,
@@ -88,10 +94,12 @@ impl Default for ChunkMeta {
 
 pub type ChunkKey = (Entity, IVec3);
 
-#[derive(Default, Resource)]
+#[derive(Resource)]
 pub struct TilemapMeta {
     chunks: HashMap<ChunkKey, ChunkMeta>,
     view_bind_group: Option<BindGroup>,
+    quad_vertex_buffer: Buffer,
+    quad_index_buffer: Buffer,
 }
 
 #[derive(Component, PartialEq, Clone, Eq)]
@@ -103,4 +111,57 @@ pub struct TilemapBatch {
 #[derive(Default, Resource)]
 pub struct ImageBindGroups {
     values: HashMap<AssetId<Image>, BindGroup>,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Pod, Zeroable)]
+pub struct QuadVertex {
+    pub position: [f32; 2],
+    pub uv: [f32; 2],
+}
+
+pub const QUAD_VERTICES: [QuadVertex; 4] = [
+    QuadVertex {
+        position: [-0.5, -0.5],
+        uv: [0.0, 1.0],
+    },
+    QuadVertex {
+        position: [0.5, -0.5],
+        uv: [1.0, 1.0],
+    },
+    QuadVertex {
+        position: [0.5, 0.5],
+        uv: [1.0, 0.0],
+    },
+    QuadVertex {
+        position: [-0.5, 0.5],
+        uv: [0.0, 0.0],
+    },
+];
+
+pub const QUAD_INDICES: [u16; 6] = [0, 2, 3, 0, 1, 2];
+
+impl FromWorld for TilemapMeta {
+    fn from_world(world: &mut bevy::ecs::world::World) -> Self {
+        let render_device = world.resource::<RenderDevice>();
+
+        let quad_vertex_buffer = render_device.create_buffer_with_data(&BufferInitDescriptor {
+            label: Some("tilemap_quad_vertex_buffer"),
+            contents: bytemuck::cast_slice(&QUAD_VERTICES),
+            usage: BufferUsages::VERTEX,
+        });
+
+        let quad_index_buffer = render_device.create_buffer_with_data(&BufferInitDescriptor {
+            label: Some("tilemap_quad_index_buffer"),
+            contents: bytemuck::cast_slice(&QUAD_INDICES),
+            usage: BufferUsages::INDEX,
+        });
+
+        Self {
+            chunks: HashMap::default(),
+            view_bind_group: None,
+            quad_vertex_buffer,
+            quad_index_buffer,
+        }
+    }
 }

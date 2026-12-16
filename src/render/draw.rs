@@ -3,6 +3,7 @@ use bevy::ecs::system::SystemParamItem;
 use bevy::ecs::system::lifetimeless::*;
 use bevy::render::render_phase::PhaseItem;
 use bevy::render::render_phase::{RenderCommand, RenderCommandResult, SetItemPipeline};
+use bevy::render::render_resource::IndexFormat;
 use bevy::render::{render_phase::TrackedRenderPass, view::ViewUniformOffset};
 
 pub type DrawTilemap = (
@@ -118,13 +119,18 @@ impl<P: PhaseItem> RenderCommand<P> for SetVertexBuffer {
         };
 
         let tilemap_batch = query_batch.get(entity).unwrap();
-        let Some(chunk_meta) = tilemap_meta.into_inner().chunks.get(&tilemap_batch.chunk_key) else {
+        let tilemap_meta = tilemap_meta.into_inner();
+        let Some(chunk_meta) = tilemap_meta.chunks.get(&tilemap_batch.chunk_key) else {
             return RenderCommandResult::Skip;
         };
 
-        if let Some(buffer) = chunk_meta.vertices.buffer() {
-            pass.set_vertex_buffer(0, buffer.slice(..));
-        }
+        let Some(instance_buffer) = chunk_meta.instances.buffer() else {
+            return RenderCommandResult::Skip;
+        };
+
+        pass.set_vertex_buffer(0, tilemap_meta.quad_vertex_buffer.slice(..));
+        pass.set_vertex_buffer(1, instance_buffer.slice(..));
+        pass.set_index_buffer(tilemap_meta.quad_index_buffer.slice(..), IndexFormat::Uint16);
 
         RenderCommandResult::Success
     }
@@ -152,9 +158,9 @@ impl<P: PhaseItem> RenderCommand<P> for DrawTilemapBatch {
             return RenderCommandResult::Skip;
         };
 
-        let vertex_count = chunk_meta.vertices.len() as u32;
-        if vertex_count > 0 {
-            pass.draw(0..vertex_count, 0..1);
+        let instance_count = chunk_meta.instances.len() as u32;
+        if instance_count > 0 {
+            pass.draw_indexed(0..6, 0, 0..instance_count);
         }
 
         RenderCommandResult::Success

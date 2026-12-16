@@ -79,18 +79,48 @@ impl SpecializedRenderPipeline for TilemapPipeline {
     type Key = TilemapPipelineKey;
 
     fn specialize(&self, key: Self::Key) -> RenderPipelineDescriptor {
-        let vertex_formats = vec![
-            // Position
-            VertexFormat::Float32x3,
-            // UV
-            VertexFormat::Float32x2,
-            // Tile UV
-            VertexFormat::Float32x2,
-            // Color
-            VertexFormat::Float32x4,
-        ];
+        // Slot 0: Shared 4-vertex quad
+        let quad_vertex_layout = VertexBufferLayout::from_vertex_formats(
+            VertexStepMode::Vertex,
+            vec![
+                // @location(0) quad_pos
+                VertexFormat::Float32x2,
+                // @location(1) quad_uv
+                VertexFormat::Float32x2,
+            ],
+        );
 
-        let vertex_buffer_layout = VertexBufferLayout::from_vertex_formats(VertexStepMode::Vertex, vertex_formats);
+        // Slot 1: Per-tile instance data
+        let instance_layout = VertexBufferLayout {
+            array_stride: std::mem::size_of::<TileInstance>() as u64,
+            step_mode: VertexStepMode::Instance,
+            attributes: vec![
+                // @location(2) instance_pos
+                VertexAttribute {
+                    format: VertexFormat::Float32x3,
+                    offset: 0,
+                    shader_location: 2,
+                },
+                // @location(3) instance_uv_rect (min_x, min_y, size_x, size_y)
+                VertexAttribute {
+                    format: VertexFormat::Float32x4,
+                    offset: 12,
+                    shader_location: 3,
+                },
+                // @location(4) instance_color
+                VertexAttribute {
+                    format: VertexFormat::Float32x4,
+                    offset: 28,
+                    shader_location: 4,
+                },
+                // @location(5) instance_flags
+                VertexAttribute {
+                    format: VertexFormat::Uint32,
+                    offset: 44,
+                    shader_location: 5,
+                },
+            ],
+        };
 
         let shader_defs = vec![];
 
@@ -99,7 +129,7 @@ impl SpecializedRenderPipeline for TilemapPipeline {
                 shader: TILEMAP_SHADER_HANDLE,
                 entry_point: Some("vertex".into()),
                 shader_defs: shader_defs.clone(),
-                buffers: vec![vertex_buffer_layout],
+                buffers: vec![quad_vertex_layout, instance_layout],
                 constants: Default::default(),
             },
             fragment: Some(FragmentState {

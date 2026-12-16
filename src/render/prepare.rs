@@ -13,26 +13,8 @@ use bevy::render::{
 #[cfg(not(target_arch = "wasm32"))]
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
-use crate::TileFlags;
-
 use super::pipeline::TilemapPipeline;
 use super::*;
-
-const QUAD_INDICES: [usize; 6] = [0, 2, 3, 0, 1, 2];
-
-const QUAD_VERTEX_POSITIONS: [Vec2; 4] = [
-    Vec2::from_array([-0.5, -0.5]),
-    Vec2::from_array([0.5, -0.5]),
-    Vec2::from_array([0.5, 0.5]),
-    Vec2::from_array([-0.5, 0.5]),
-];
-
-const QUAD_UVS: [Vec2; 4] = [
-    Vec2::from_array([0., 1.]),
-    Vec2::from_array([1., 1.]),
-    Vec2::from_array([1., 0.]),
-    Vec2::from_array([0., 0.]),
-];
 
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_tilemaps(
@@ -101,7 +83,7 @@ pub fn prepare_tilemaps(
 
                 chunk_meta.tile_size = tile_size;
                 chunk_meta.texture_size = texture_size;
-                chunk_meta.vertices.clear();
+                chunk_meta.instances.clear();
 
                 chunk_meta.revision = chunk.revision;
                 chunk_meta.dirty = true;
@@ -110,42 +92,16 @@ pub fn prepare_tilemaps(
                 let z = chunk.origin.z as f32;
 
                 for tile in chunk.tiles.iter() {
-                    let mut uvs = QUAD_UVS;
-
-                    if tile.flags.contains(TileFlags::FLIP_X) {
-                        uvs = [uvs[1], uvs[0], uvs[3], uvs[2]];
-                    }
-                    if tile.flags.contains(TileFlags::FLIP_Y) {
-                        uvs = [uvs[3], uvs[2], uvs[1], uvs[0]];
-                    }
-
-                    let tile_uvs = uvs;
-
-                    // If a rect is specified, adjust UVs and the size of the quad
                     let rect = tile.rect.as_rect();
-                    let quad_size = rect.size();
+                    let uv_min = rect.min / image_size_vec;
+                    let uv_size = rect.size() / image_size_vec;
 
-                    for uv in &mut uvs {
-                        *uv = (rect.min + *uv * quad_size) / image_size_vec;
-                    }
-
-                    let tile_pos = tile.pos.as_vec2() * quad_size;
-
-                    // Apply size and global transform
-                    let positions =
-                        QUAD_VERTEX_POSITIONS.map(|quad_pos| (tile_pos + (quad_pos * quad_size)).extend(z).into());
-
-                    // Store the vertex data
-                    let color = tile.color.to_f32_array();
-
-                    for &i in QUAD_INDICES.iter() {
-                        chunk_meta.vertices.push(TilemapVertex {
-                            position: positions[i],
-                            uv: uvs[i].into(),
-                            tile_uv: tile_uvs[i].into(),
-                            color,
-                        });
-                    }
+                    chunk_meta.instances.push(TileInstance {
+                        position: [tile.pos.x as f32, tile.pos.y as f32, z],
+                        uv_rect: [uv_min.x, uv_min.y, uv_size.x, uv_size.y],
+                        color: tile.color.to_f32_array(),
+                        flags: tile.flags.bits(),
+                    });
                 }
 
                 (key, chunk_meta)
@@ -199,7 +155,7 @@ pub fn prepare_tilemaps(
 
         // Only re-upload vertex buffer if the chunk is dirty
         if chunk_meta.dirty {
-            chunk_meta.vertices.write_buffer(&render_device, &render_queue);
+            chunk_meta.instances.write_buffer(&render_device, &render_queue);
             chunk_meta.dirty = false;
         }
 

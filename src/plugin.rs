@@ -40,7 +40,13 @@ impl Plugin for SimpleTileMapPlugin {
                         render::extract::extract_tilemap_events,
                     ),
                 )
-                .add_systems(Render, render::queue::queue_tilemaps.in_set(RenderSystems::Queue));
+                .add_systems(
+                    Render,
+                    (
+                        render::prepare::prepare_tilemaps.in_set(RenderSystems::PrepareResources),
+                        render::queue::queue_tilemaps.in_set(RenderSystems::Queue),
+                    ),
+                );
         };
     }
 

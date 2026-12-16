@@ -15,6 +15,7 @@ use crate::TileFlags;
 pub mod draw;
 pub mod extract;
 pub mod pipeline;
+pub mod prepare;
 pub mod queue;
 
 pub const TILEMAP_SHADER_HANDLE: Handle<Shader> = uuid_handle!("3f7c8913-f14a-40cb-b044-4916400481e2");

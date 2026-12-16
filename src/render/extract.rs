@@ -35,8 +35,7 @@ pub fn extract_tilemaps(
     images: Extract<Res<Assets<Image>>>,
     texture_atlases: Extract<Res<Assets<TextureAtlasLayout>>>,
     tilemap_query: Extract<Query<(RenderEntity, &ViewVisibility, &TileMap, &GlobalTransform)>>,
-    window_query: Extract<Query<&Window>>,
-    camera_transform_query: Extract<Query<&GlobalTransform, With<Camera2d>>>,
+    camera_query: Extract<Query<(&Camera, &GlobalTransform), With<Camera2d>>>,
 ) {
     enum Anchor {
         BottomLeft,
@@ -70,33 +69,28 @@ pub fn extract_tilemaps(
         }
     }
 
-    let window = window_query.iter().next();
-    if window.is_none() {
-        return;
-    }
+    let camera_rects: Vec<_> = camera_query
+        .iter()
+        .filter_map(|(camera, camera_tf)| {
+            if !camera.is_active {
+                return None;
+            }
 
-    let window = window.unwrap();
+            let viewport_size = camera.logical_viewport_size()?;
+            if viewport_size.min_element() == 0.0 {
+                return None;
+            }
 
-    let window_size = Vec2::new(window.width(), window.height());
+            let (camera_scale, _, camera_translation) = camera_tf.to_scale_rotation_translation();
+            let camera_size = viewport_size * camera_scale.truncate();
 
-    let camera_rects = {
-        let mut camera_rects: Vec<Rect> = Vec::with_capacity(3);
-
-        for camera_transform in camera_transform_query.iter() {
-            let (camera_scale, _, camera_translation) = camera_transform.to_scale_rotation_translation();
-            let camera_size = window_size * camera_scale.truncate();
-
-            let camera_rect = Rect {
+            Some(Rect {
                 anchor: Anchor::Center,
                 position: camera_translation.truncate(),
                 size: camera_size,
-            };
-
-            camera_rects.push(camera_rect);
-        }
-
-        camera_rects
-    };
+            })
+        })
+        .collect();
 
     for (render_entity, view_visibility, tilemap, transform) in tilemap_query.iter() {
         if !view_visibility.get() {

@@ -39,7 +39,7 @@ pub struct Tile {
 }
 
 #[derive(Component, Debug)]
-#[require(TileMapCache, Transform, Visibility, SyncToRenderWorld, VisibilityClass)]
+#[require(TileMapCache, Visibility, SyncToRenderWorld, VisibilityClass)]
 #[component(on_add = visibility::add_visibility_class::<TileMap>)]
 pub struct TileMap {
     pub image: Handle<Image>,

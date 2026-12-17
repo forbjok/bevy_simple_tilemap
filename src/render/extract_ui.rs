@@ -43,7 +43,7 @@ pub fn extract_ui_tilemaps(
             continue;
         }
 
-        let Some(stack_index) = ui_stack.uinodes.iter().position(|&e| e == main_entity) else {
+        let Some(stack_index) = ui_stack.iter().position(|e| e == main_entity) else {
             commands.entity(render_entity).remove::<ExtractedTilemap>();
             continue;
         };

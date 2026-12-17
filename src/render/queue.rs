@@ -11,7 +11,12 @@ use super::draw::DrawTilemap;
 use super::pipeline::{TilemapPipeline, TilemapPipelineKey};
 use super::*;
 
-const LAYER_Z_EPSILON: f32 = 1e-4;
+pub const LAYER_Z_EPSILON: f32 = 1e-4;
+
+#[cfg(feature = "ui")]
+type WorldTilemapFilter = Without<ExtractedUiTilemap>;
+#[cfg(not(feature = "ui"))]
+type WorldTilemapFilter = ();
 
 #[allow(clippy::too_many_arguments)]
 pub fn queue_tilemaps(
@@ -20,7 +25,7 @@ pub fn queue_tilemaps(
     tilemap_pipeline: Res<TilemapPipeline>,
     mut pipelines: ResMut<SpecializedRenderPipelines<TilemapPipeline>>,
     pipeline_cache: Res<PipelineCache>,
-    tilemap_query: Query<(Entity, &MainEntity, &ExtractedTilemap)>,
+    tilemap_query: Query<(Entity, &MainEntity, &ExtractedTilemap), WorldTilemapFilter>,
     mut transparent_render_phases: ResMut<ViewSortedRenderPhases<Transparent2d>>,
     views: Query<(&ExtractedView, &Msaa), With<ExtractedView>>,
 ) {

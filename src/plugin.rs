@@ -7,6 +7,9 @@ use bevy::{
     },
 };
 
+#[cfg(feature = "ui")]
+use bevy::ui_render::TransparentUi;
+
 use crate::render::{
     self, ImageBindGroups, TILEMAP_SHADER_HANDLE, TilemapAssetEvents, TilemapMeta, draw::DrawTilemap,
     pipeline::TilemapPipeline,
@@ -46,6 +49,15 @@ impl Plugin for SimpleTileMapPlugin {
                         render::queue::queue_tilemaps.in_set(RenderSystems::Queue),
                     ),
                 );
+
+            #[cfg(feature = "ui")]
+            render_app
+                .add_render_command::<TransparentUi, DrawTilemap>()
+                .add_systems(
+                    ExtractSchedule,
+                    render::extract_ui::extract_ui_tilemaps.in_set(TileMapSystem::ExtractTilemaps),
+                )
+                .add_systems(Render, render::queue_ui::queue_ui_tilemaps.in_set(RenderSystems::Queue));
         };
     }
 

@@ -22,6 +22,12 @@ pub mod pipeline;
 pub mod prepare;
 pub mod queue;
 
+#[cfg(feature = "ui")]
+pub mod extract_ui;
+
+#[cfg(feature = "ui")]
+pub mod queue_ui;
+
 pub const TILEMAP_SHADER_HANDLE: Handle<Shader> = uuid_handle!("3f7c8913-f14a-40cb-b044-4916400481e2");
 
 pub struct ExtractedTile {
@@ -44,6 +50,12 @@ pub struct ExtractedTilemap {
     pub tile_size: UVec2,
     pub chunks: Vec<ExtractedChunk>,
     pub visible_chunks: Vec<IVec3>,
+}
+
+#[cfg(feature = "ui")]
+#[derive(Component)]
+pub struct ExtractedUiTilemap {
+    pub stack_index: usize,
 }
 
 #[derive(Default, Resource)]

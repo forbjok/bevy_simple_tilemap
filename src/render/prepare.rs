@@ -10,9 +10,6 @@ use bevy::render::{
     view::ViewUniforms,
 };
 
-#[cfg(not(target_arch = "wasm32"))]
-use rayon::iter::{IntoParallelIterator, ParallelIterator};
-
 use super::pipeline::TilemapPipeline;
 use super::*;
 
@@ -72,12 +69,8 @@ pub fn prepare_tilemaps(
             })
             .collect();
 
-        #[cfg(target_arch = "wasm32")]
-        let chonk_iter = chonks.into_iter();
-        #[cfg(not(target_arch = "wasm32"))]
-        let chonk_iter = chonks.into_par_iter();
-
-        let results: Vec<(IVec3, ChunkMeta)> = chonk_iter
+        let results: Vec<(IVec3, ChunkMeta)> = chonks
+            .into_iter()
             .map(|(chunk, chunk_meta)| {
                 let (origin, mut chunk_meta) = chunk_meta.unwrap_or_else(|| (chunk.origin, ChunkMeta::default()));
 

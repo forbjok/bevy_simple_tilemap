@@ -29,9 +29,6 @@ version = "0.20.0"
 default-features = false
 features = ["bevy_text", "png", "wayland", "webgl2", "x11"]
 
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-rayon = "1.12.0"
-
 [features]
 dev = ["bevy/dynamic_linking"]
 ui = ["bevy/bevy_ui", "bevy/bevy_ui_render"]

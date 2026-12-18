@@ -9,9 +9,6 @@ use bevy::render::Extract;
 use bevy::render::sync_world::RenderEntity;
 use bevy::transform::components::GlobalTransform;
 
-#[cfg(not(target_arch = "wasm32"))]
-use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
-
 use crate::TileMap;
 use crate::tilemap::{CHUNK_HEIGHT, CHUNK_WIDTH, row_major_pos};
 
@@ -183,13 +180,9 @@ pub(super) fn extract_tilemap_chunks(
         })
         .collect();
 
-    #[cfg(target_arch = "wasm32")]
-    let chunk_iter = dirty_chunks.iter();
-    #[cfg(not(target_arch = "wasm32"))]
-    let chunk_iter = dirty_chunks.par_iter();
-
     // Extract tiles for dirty chunks
-    let extracted_chunks: Vec<ExtractedChunk> = chunk_iter
+    let extracted_chunks: Vec<ExtractedChunk> = dirty_chunks
+        .iter()
         .map(|chunk| {
             let tiles: Vec<ExtractedTile> = chunk
                 .tiles

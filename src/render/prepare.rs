@@ -16,6 +16,8 @@ use rayon::iter::{IntoParallelIterator, ParallelIterator};
 use super::pipeline::TilemapPipeline;
 use super::*;
 
+const UV_EPSILON: f32 = 1e-3; // 0.001 texels inward from sprite borders
+
 #[allow(clippy::too_many_arguments)]
 pub fn prepare_tilemaps(
     render_device: Res<RenderDevice>,
@@ -90,8 +92,8 @@ pub fn prepare_tilemaps(
 
                 for tile in chunk.tiles.iter() {
                     let rect = tile.rect.as_rect();
-                    let uv_min = rect.min / image_size_vec;
-                    let uv_size = rect.size() / image_size_vec;
+                    let uv_min = (rect.min + Vec2::splat(UV_EPSILON)) / image_size_vec;
+                    let uv_size = (rect.size() - Vec2::splat(UV_EPSILON * 2.0)) / image_size_vec;
 
                     chunk_meta.instances.push(TileInstance {
                         position: [tile.pos.x as f32, tile.pos.y as f32],

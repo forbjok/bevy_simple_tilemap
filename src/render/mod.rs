@@ -1,5 +1,6 @@
 use bevy::{
     asset::uuid_handle,
+    camera::visibility::RenderLayers,
     color::LinearRgba,
     ecs::world::FromWorld,
     math::{IVec2, IVec3, Mat4, URect, UVec2, Vec2},
@@ -50,6 +51,7 @@ pub struct ExtractedTilemap {
     pub tile_size: UVec2,
     pub chunks: Vec<ExtractedChunk>,
     pub visible_chunks: Vec<IVec3>,
+    pub render_layers: RenderLayers,
 }
 
 #[cfg(feature = "ui")]

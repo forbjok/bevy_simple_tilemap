@@ -39,13 +39,24 @@ pub fn extract_tilemaps(
     mut commands: Commands,
     images: Extract<Res<Assets<Image>>>,
     texture_atlases: Extract<Res<Assets<TextureAtlasLayout>>>,
-    tilemap_query: Extract<Query<(RenderEntity, &ViewVisibility, &TileMap, &GlobalTransform), WorldTilemapFilter>>,
-    camera_query: Extract<Query<(&Camera, &GlobalTransform), With<Camera2d>>>,
+    tilemap_query: Extract<
+        Query<
+            (
+                RenderEntity,
+                &ViewVisibility,
+                &TileMap,
+                &GlobalTransform,
+                Option<&RenderLayers>,
+            ),
+            WorldTilemapFilter,
+        >,
+    >,
+    camera_query: Extract<Query<(&Camera, &GlobalTransform, Option<&RenderLayers>), With<Camera2d>>>,
     render_data_query: Query<&TilemapRenderData>,
 ) {
     let camera_rects: Vec<_> = camera_query
         .iter()
-        .filter_map(|(camera, camera_tf)| {
+        .filter_map(|(camera, camera_tf, render_layers)| {
             if !camera.is_active {
                 return None;
             }
@@ -58,15 +69,18 @@ pub fn extract_tilemaps(
             let (camera_scale, _, camera_translation) = camera_tf.to_scale_rotation_translation();
             let camera_size = viewport_size * camera_scale.truncate();
 
-            Some(Rect {
-                anchor: Anchor::Center,
-                position: camera_translation.truncate(),
-                size: camera_size,
-            })
+            Some((
+                render_layers.cloned().unwrap_or_default(),
+                Rect {
+                    anchor: Anchor::Center,
+                    position: camera_translation.truncate(),
+                    size: camera_size,
+                },
+            ))
         })
         .collect();
 
-    for (render_entity, view_visibility, tilemap, transform) in tilemap_query.iter() {
+    for (render_entity, view_visibility, tilemap, transform, render_layers) in tilemap_query.iter() {
         if !view_visibility.get() {
             commands.entity(render_entity).remove::<ExtractedTilemap>();
             continue;
@@ -80,6 +94,13 @@ pub fn extract_tilemaps(
             continue;
         };
 
+        let render_layers = render_layers.cloned().unwrap_or_default();
+        let matching_camera_rects: Vec<Rect> = camera_rects
+            .iter()
+            .filter(|(cam_layers, _)| cam_layers.intersects(&render_layers))
+            .map(|(_, rect)| *rect)
+            .collect();
+
         // Determine tile size in pixels from first sprite in TextureAtlas.
         // It is assumed and mandated that all sprites in the sprite sheet are the same size.
         let tile0_tex = texture_atlas.textures.first().unwrap();
@@ -91,7 +112,7 @@ pub fn extract_tilemaps(
             texture_atlas,
             tile_size,
             transform,
-            Some(&camera_rects),
+            Some(&matching_camera_rects),
             &render_data_query,
             false,
         );
@@ -104,6 +125,7 @@ pub fn extract_tilemaps(
                 tile_size,
                 chunks,
                 visible_chunks,
+                render_layers,
             })
             .insert_if_new(TilemapRenderData::default());
     }
@@ -205,11 +227,13 @@ pub(super) fn extract_tilemap_chunks(
     (extracted_chunks, visible_chunks)
 }
 
+#[derive(Clone, Copy)]
 enum Anchor {
     BottomLeft,
     Center,
 }
 
+#[derive(Clone, Copy)]
 pub struct Rect {
     anchor: Anchor,
     position: Vec2,

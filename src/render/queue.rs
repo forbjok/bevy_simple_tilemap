@@ -27,7 +27,7 @@ pub fn queue_tilemaps(
     pipeline_cache: Res<PipelineCache>,
     tilemap_query: Query<(Entity, &MainEntity, &ExtractedTilemap), WorldTilemapFilter>,
     mut transparent_render_phases: ResMut<ViewSortedRenderPhases<Transparent2d>>,
-    views: Query<(&ExtractedView, &Msaa), With<ExtractedView>>,
+    views: Query<(&ExtractedView, &Msaa, Option<&RenderLayers>), With<ExtractedView>>,
 ) {
     let draw_tilemap_function = draw_functions.read().get_id::<DrawTilemap>().unwrap();
 
@@ -41,6 +41,7 @@ pub fn queue_tilemaps(
                     *main_entity,
                     tilemap.transform,
                     tilemap.image_handle_id,
+                    tilemap.render_layers.clone(),
                 )
             })
         })
@@ -50,7 +51,7 @@ pub fn queue_tilemaps(
         return;
     }
 
-    sorted_chunks.sort_unstable_by(|((a_ent, a), _, att, _), ((b_ent, b), _, btt, _)| {
+    sorted_chunks.sort_unstable_by(|((a_ent, a), _, att, _, _), ((b_ent, b), _, btt, _, _)| {
         att.translation()
             .z
             .total_cmp(&btt.translation().z)
@@ -59,17 +60,22 @@ pub fn queue_tilemaps(
     });
 
     // Queue visible chunks per view
-    for (view, msaa) in views.iter() {
+    for (view, msaa, view_layers) in views.iter() {
         let Some(transparent_phase) = transparent_render_phases.get_mut(&view.retained_view_entity) else {
             continue;
         };
 
+        let view_layers = view_layers.cloned().unwrap_or_default();
         let key = TilemapPipelineKey::from_msaa_samples(msaa.samples());
         let pipeline = pipelines.specialize(&pipeline_cache, &tilemap_pipeline, key);
 
         transparent_phase.items.reserve(sorted_chunks.len());
 
-        for (key, main_entity, tilemap_transform, image_handle_id) in &sorted_chunks {
+        for (key, main_entity, tilemap_transform, image_handle_id, tilemap_layers) in &sorted_chunks {
+            if !view_layers.intersects(tilemap_layers) {
+                continue;
+            }
+
             let sort_key = FloatOrd(tilemap_transform.translation().z + (key.1.z as f32 * LAYER_Z_EPSILON));
 
             let batch_entity = commands

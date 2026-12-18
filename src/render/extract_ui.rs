@@ -94,6 +94,7 @@ pub fn extract_ui_tilemaps(
                     tile_size,
                     chunks,
                     visible_chunks,
+                    render_layers: RenderLayers::default(),
                 },
                 ExtractedUiTilemap { stack_index },
             ))

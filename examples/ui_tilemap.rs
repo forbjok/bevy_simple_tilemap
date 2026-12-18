@@ -1,3 +1,5 @@
+mod common;
+
 use bevy::{
     math::{ivec3, uvec2},
     prelude::*,
@@ -5,6 +7,8 @@ use bevy::{
 };
 
 use bevy_simple_tilemap::prelude::*;
+
+use crate::common::ExampleToggleVisibilityPlugin;
 
 fn main() {
     App::new()
@@ -20,6 +24,7 @@ fn main() {
                 .set(ImagePlugin::default_nearest()),
         )
         .add_plugins(SimpleTileMapPlugin)
+        .add_plugins(ExampleToggleVisibilityPlugin)
         .add_systems(Startup, setup)
         .run();
 }

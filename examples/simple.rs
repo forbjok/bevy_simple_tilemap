@@ -1,3 +1,5 @@
+mod common;
+
 use bevy::{
     math::{ivec3, uvec2},
     prelude::*,
@@ -5,6 +7,8 @@ use bevy::{
 };
 
 use bevy_simple_tilemap::prelude::*;
+
+use crate::common::{ExampleCameraPlugin, ExampleToggleVisibilityPlugin};
 
 fn main() {
     App::new()
@@ -20,50 +24,9 @@ fn main() {
                 .set(ImagePlugin::default_nearest()),
         )
         .add_plugins(SimpleTileMapPlugin)
+        .add_plugins((ExampleCameraPlugin, ExampleToggleVisibilityPlugin))
         .add_systems(Startup, setup)
-        .add_systems(Update, input_system)
         .run();
-}
-
-fn input_system(
-    mut camera_transform_query: Query<&mut Transform, With<Camera2d>>,
-    mut tilemap_visible_query: Query<&mut Visibility, With<TileMap>>,
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-    time: Res<Time>,
-) {
-    const MOVE_SPEED: f32 = 1000.0;
-    const ZOOM_SPEED: f32 = 10.0;
-
-    if let Some(mut tf) = camera_transform_query.iter_mut().next() {
-        if keyboard_input.pressed(KeyCode::KeyX) {
-            tf.scale -= Vec3::splat(ZOOM_SPEED) * time.delta_secs();
-        } else if keyboard_input.pressed(KeyCode::KeyZ) {
-            tf.scale += Vec3::splat(ZOOM_SPEED) * time.delta_secs();
-        }
-
-        if keyboard_input.pressed(KeyCode::KeyA) {
-            tf.translation.x -= MOVE_SPEED * time.delta_secs();
-        } else if keyboard_input.pressed(KeyCode::KeyD) {
-            tf.translation.x += MOVE_SPEED * time.delta_secs();
-        }
-
-        if keyboard_input.pressed(KeyCode::KeyS) {
-            tf.translation.y -= MOVE_SPEED * time.delta_secs();
-        } else if keyboard_input.pressed(KeyCode::KeyW) {
-            tf.translation.y += MOVE_SPEED * time.delta_secs();
-        }
-
-        if keyboard_input.just_pressed(KeyCode::KeyV) {
-            // Toggle visibility
-            let mut visibility = tilemap_visible_query.iter_mut().next().unwrap();
-
-            if *visibility == Visibility::Hidden {
-                *visibility = Visibility::Visible;
-            } else {
-                *visibility = Visibility::Hidden;
-            }
-        }
-    }
 }
 
 fn setup(

@@ -1,3 +1,5 @@
+mod common;
+
 use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
     input::mouse::AccumulatedMouseMotion,
@@ -8,6 +10,8 @@ use bevy::{
 };
 
 use bevy_simple_tilemap::prelude::*;
+
+use crate::common::ExampleToggleVisibilityPlugin;
 
 fn main() {
     App::new()
@@ -23,8 +27,9 @@ fn main() {
                 .set(ImagePlugin::default_nearest()),
         )
         .add_plugins(SimpleTileMapPlugin)
+        .add_plugins(ExampleToggleVisibilityPlugin)
         .add_systems(Startup, setup)
-        .add_systems(Update, (flycam_system, toggle_visibility_system))
+        .add_systems(Update, flycam_system)
         .run();
 }
 
@@ -89,21 +94,6 @@ fn flycam_system(
 
     if direction != Vec3::ZERO {
         tf.translation += direction.normalize() * speed * time.delta_secs();
-    }
-}
-
-fn toggle_visibility_system(
-    mut tilemap_visible_query: Query<&mut Visibility, With<TileMap>>,
-    keyboard_input: Res<ButtonInput<KeyCode>>,
-) {
-    if keyboard_input.just_pressed(KeyCode::KeyV) {
-        if let Ok(mut visibility) = tilemap_visible_query.single_mut() {
-            *visibility = if *visibility == Visibility::Hidden {
-                Visibility::Visible
-            } else {
-                Visibility::Hidden
-            };
-        }
     }
 }
 
